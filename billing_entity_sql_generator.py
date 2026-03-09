@@ -362,26 +362,99 @@ DEFAULT_SIGNATURE = "https://firebasestorage.googleapis.com/v0/b/harold-prod-v2.
 DEFAULT_PHONE = "+1-789-489-789"
 
 # ── Address Parser ─────────────────────────────────────────────────────────
+# Large list of known countries for no-comma space-separated detection
+KNOWN_COUNTRIES = {
+    "germany": "Germany", "france": "France", "spain": "Spain", "italy": "Italy",
+    "netherlands": "Netherlands", "belgium": "Belgium", "switzerland": "Switzerland",
+    "austria": "Austria", "sweden": "Sweden", "norway": "Norway", "denmark": "Denmark",
+    "finland": "Finland", "poland": "Poland", "portugal": "Portugal", "greece": "Greece",
+    "czechrepublic": "Czech Republic", "hungary": "Hungary", "romania": "Romania",
+    "unitedkingdom": "United Kingdom", "uk": "United Kingdom",
+    "unitedstates": "United States", "usa": "United States", "us": "United States",
+    "unitedstatesofamerica": "United States of America",
+    "canada": "Canada", "australia": "Australia", "newzealand": "New Zealand",
+    "singapore": "Singapore", "china": "China", "japan": "Japan",
+    "southkorea": "South Korea", "india": "India", "brazil": "Brazil",
+    "mexico": "Mexico", "argentina": "Argentina", "southafrica": "South Africa",
+    "nigeria": "Nigeria", "kenya": "Kenya", "egypt": "Egypt",
+    "unitedarabemirates": "United Arab Emirates", "uae": "United Arab Emirates",
+    "saudiarabia": "Saudi Arabia", "turkey": "Turkey", "russia": "Russia",
+    "ukraine": "Ukraine", "israel": "Israel", "thailand": "Thailand",
+    "vietnam": "Vietnam", "indonesia": "Indonesia", "malaysia": "Malaysia",
+    "philippines": "Philippines", "hongkong": "Hong Kong", "taiwan": "Taiwan",
+    "luxembourg": "Luxembourg", "ireland": "Ireland", "iceland": "Iceland",
+    "croatia": "Croatia", "slovakia": "Slovakia", "slovenia": "Slovenia",
+    "bulgaria": "Bulgaria", "serbia": "Serbia", "colombia": "Colombia",
+    "chile": "Chile", "peru": "Peru", "morocco": "Morocco",
+}
+
 def parse_address(raw: str):
     result = {"street": "", "city": "", "state": "", "zip_code": "", "country": ""}
     if not raw.strip():
         return result
-    us_with_country = re.match(r"^(.+?),\s*(.+?),\s*([A-Z]{2})\s+(\d{5}(?:-\d{4})?),\s*(.+)$", raw)
-    if us_with_country:
-        result.update({"street": us_with_country.group(1).strip(), "city": us_with_country.group(2).strip(),
-                        "state": us_with_country.group(3).strip(), "zip_code": us_with_country.group(4).strip(),
-                        "country": us_with_country.group(5).strip()})
+
+    # ── 1. US style with country: "Street, City, ST 12345, Country"
+    m = re.match(r"^(.+?),\s*(.+?),\s*([A-Z]{2})\s+(\d{5}(?:-\d{4})?),\s*(.+)$", raw)
+    if m:
+        result.update({"street": m.group(1).strip(), "city": m.group(2).strip(),
+                        "state": m.group(3).strip(), "zip_code": m.group(4).strip(),
+                        "country": m.group(5).strip()})
         return result
-    us_no_country = re.match(r"^(.+?),\s*(.+?),\s*([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$", raw)
-    if us_no_country:
-        result.update({"street": us_no_country.group(1).strip(), "city": us_no_country.group(2).strip(),
-                        "state": us_no_country.group(3).strip(), "zip_code": us_no_country.group(4).strip()})
+
+    # ── 2. US style without country: "Street, City, ST 12345"
+    m = re.match(r"^(.+?),\s*(.+?),\s*([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$", raw)
+    if m:
+        result.update({"street": m.group(1).strip(), "city": m.group(2).strip(),
+                        "state": m.group(3).strip(), "zip_code": m.group(4).strip()})
         return result
-    intl = re.match(r"^(.+?),\s*([A-Za-z\s]+)\s+(\d{4,10})(?:,\s*(.+))?$", raw)
-    if intl:
-        result.update({"street": intl.group(1).strip(), "city": intl.group(2).strip(),
-                        "zip_code": intl.group(3).strip(), "country": intl.group(4).strip() if intl.group(4) else ""})
+
+    # ── 3. Comma-separated intl: "Street, City ZIP" or "Street, City ZIP, Country"
+    m = re.match(r"^(.+?),\s*([A-Za-z][\w\s\-]*?)\s+(\d{4,10})(?:,\s*(.+))?$", raw)
+    if m:
+        result.update({"street": m.group(1).strip(), "city": m.group(2).strip(),
+                        "zip_code": m.group(3).strip(),
+                        "country": m.group(4).strip() if m.group(4) else ""})
         return result
+
+    # ── 4. No-comma / space-separated: detect ZIP, then country word(s), then city
+    #    e.g. "Plathnerstrasse 4c 30175 Hannover Germany"
+    #         "123 Main St 10001 New York United States"
+    tokens = raw.strip().split()
+
+    # Find ZIP position (4-10 digit token)
+    zip_idx = None
+    for i, t in enumerate(tokens):
+        if re.fullmatch(r"\d{4,10}", t):
+            zip_idx = i
+            break
+
+    if zip_idx is not None:
+        zip_code = tokens[zip_idx]
+        remaining_after_zip = tokens[zip_idx + 1:]
+
+        # Try to match country from the END of remaining tokens (1, 2, or 3-word countries)
+        country_found = ""
+        city_tokens = remaining_after_zip
+        for n in [3, 2, 1]:
+            if len(remaining_after_zip) >= n:
+                candidate = "".join(remaining_after_zip[-n:]).lower()
+                if candidate in KNOWN_COUNTRIES:
+                    country_found = KNOWN_COUNTRIES[candidate]
+                    city_tokens = remaining_after_zip[:-n]
+                    break
+
+        city = " ".join(city_tokens).strip()
+        street = " ".join(tokens[:zip_idx]).strip()
+
+        result.update({
+            "street": street,
+            "city": city,
+            "zip_code": zip_code,
+            "country": country_found,
+        })
+        return result
+
+    # ── 5. Generic comma fallback
     parts = [p.strip() for p in raw.split(",") if p.strip()]
     if len(parts) >= 3:
         result.update({"street": parts[0], "city": parts[1], "country": parts[-1]})
