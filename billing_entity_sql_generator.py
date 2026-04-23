@@ -686,11 +686,13 @@ if submitted:
     {sql_val(signature_url)}
 );"""
 
-        update_sql = f"""UPDATE {s}.companies   SET "billingEntity" = {sql_val(v)};
-UPDATE {s}.sites      SET "billingEntity" = {sql_val(v)};
-UPDATE {s}.invoices   SET "billingEntity" = {sql_val(v)};
-UPDATE {s}.bookings   SET "billingEntity" = {sql_val(v)};
-UPDATE {s}.operations SET "billingEntity" = {sql_val(v)};"""
+        update_sql = f"""UPDATE {s}.companies          SET "billingEntity"    = {sql_val(v)};
+UPDATE {s}.sites               SET "billingEntity"    = {sql_val(v)};
+UPDATE {s}.invoices            SET "billingEntity"    = {sql_val(v)};
+UPDATE {s}.bookings            SET "billingEntity"    = {sql_val(v)};
+UPDATE {s}.operations          SET "billingEntity"    = {sql_val(v)};
+UPDATE {s}.letter_of_credits   SET "billingEntity"    = {sql_val(v)};
+UPDATE {s}.configs             SET "organizationName" = {sql_val(v)};"""
 
         full_sql = insert_sql + "\n\n-- ─── Update existing records ──────────────────\n" + update_sql
 
